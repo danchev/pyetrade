@@ -44,6 +44,87 @@ Primary Authorization
     print(tokens)
 
 
+Automatic Authorization
+------------------------
+
+The verification step above is normally manual: someone opens the URL, logs
+in, approves the application and copies the code. Two features remove that
+step.
+
+0.  Callback URL (no copy/paste). Ask E*TRADE Customer Service to register a
+    callback URL for your consumer key (see the "Callbacks" section of the
+    `E*TRADE Developer Guide
+    <https://developer.etrade.com/getting-started/developer-guides>`_). After
+    the user clicks *Accept*, E*TRADE redirects the browser to that URL with
+    ``oauth_verifier`` appended. :class:`pyetrade.ETradeCallbackServer`
+    listens locally and captures it:
+
+.. code-block:: python
+
+    import webbrowser
+    import pyetrade
+
+    consumer_key = "<CONSUMER_KEY>"
+    consumer_secret = "<SECRET_KEY>"
+
+    # Register http://127.0.0.1:8080/etrade as the callback URL with E*TRADE
+    with pyetrade.ETradeCallbackServer(port=8080, path="/etrade") as server:
+        oauth = pyetrade.ETradeOAuth(consumer_key, consumer_secret, callback_url=server.url)
+        webbrowser.open(oauth.get_request_token())
+        verifier_code = server.wait_for_verifier(timeout=300)
+
+    tokens = oauth.get_access_token(verifier_code)
+    # or, given the full redirect URL: oauth.get_access_token_from_callback(url)
+
+1.  Browser-assisted authorization. :class:`pyetrade.ETradeHeadlessOAuth`
+    uses Playwright to approve access and exchange the verification code.
+    It handles a registered callback or a displayed code after approval.
+    The request token's ``oauth_callback_confirmed`` flag can be true in
+    either case.
+
+.. code-block:: bash
+
+    pip install ".[headless]"
+    playwright install chromium firefox
+
+For manual sign-in, omit the web credentials and set ``headless=False``.
+Complete login and MFA in the browser. The script approves the application
+automatically and closes the window after it captures the verifier.
+
+.. code-block:: python
+
+    import os
+    import pyetrade
+
+    oauth = pyetrade.ETradeHeadlessOAuth(
+        os.environ["ETRADE_CONSUMER_KEY"],
+        os.environ["ETRADE_CONSUMER_SECRET"],
+        headless=False,
+        timeout=300,
+    )
+    tokens = oauth.authorize()
+
+For a headless browser, set ``ETRADE_USERNAME`` and ``ETRADE_PASSWORD`` as
+well. Supply ``security_code`` only if the login form requires a six-digit
+security code. The callable runs when the field is visible.
+
+.. code-block:: python
+
+    from getpass import getpass
+    import pyetrade
+
+    oauth = pyetrade.ETradeHeadlessOAuth.from_env(
+        browser="firefox",
+        security_code=lambda: getpass("Login security code: "),
+    )
+    tokens = oauth.authorize()
+
+For a separate prompt after login, use ``otp_callback`` to supply a fresh
+one-time code, or ``totp_secret`` for a compatible TOTP challenge. Unattended
+login requires a source for each factor that the site requests. If the
+browser cannot load the sign-in page, try another installed browser or
+use the interactive flow above.
+
 Access Management
 ------------------
 

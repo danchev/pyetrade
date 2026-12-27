@@ -20,6 +20,14 @@ pyetrade\.authorization module
     :undoc-members:
     :show-inheritance:
 
+pyetrade\.headless module
+-------------------------
+
+.. automodule:: pyetrade.headless
+    :members:
+    :undoc-members:
+    :show-inheritance:
+
 pyetrade\.alerts module
 -----------------------
 

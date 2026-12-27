@@ -11,6 +11,9 @@
 * Authorization API (OAuth)
   * get_request_token
   * get_access_token
+  * get_access_token_from_callback (callback URL with `oauth_verifier`)
+  * ETradeCallbackServer (captures the callback redirect locally)
+  * ETradeHeadlessOAuth.authorize (headless or interactive browser login)
   * renew_access_token
   * revoke_access_token
 
@@ -80,6 +83,60 @@ tokens = oauth.get_access_token(verifier_code)
 
 print(tokens)
 ```
+
+### Browser-assisted authorization
+
+Install the optional browser dependencies in this checkout.
+
+```bash
+pip install ".[headless]"
+playwright install chromium firefox
+```
+
+To sign in and complete MFA yourself, omit the web credentials and use a
+visible browser. After sign-in, pyetrade **approves access automatically**,
+reads the displayed verification code and exchanges it using the original
+request token. Leave the approval screen open for pyetrade.
+
+```python
+import pyetrade
+
+oauth = pyetrade.ETradeHeadlessOAuth(
+    consumer_key, consumer_secret, headless=False, timeout=300
+)
+tokens = oauth.authorize()
+```
+
+For headless login, supply your web credentials and any required second
+factor. This example prompts locally for the six-digit security code on
+the login form. A callable can also supply a fresh code for unattended use.
+
+```python
+import os
+from getpass import getpass
+import pyetrade
+
+oauth = pyetrade.ETradeHeadlessOAuth(
+    consumer_key,
+    consumer_secret,
+    username=os.environ["ETRADE_USERNAME"],
+    password=os.environ["ETRADE_PASSWORD"],
+    browser="firefox",
+    security_code=lambda: getpass("E*TRADE login security code: "),
+)
+tokens = oauth.authorize()
+```
+
+Omit `security_code` if your login form does not require it. A separate
+challenge after login uses `otp_callback`. Both examples default to
+`callback_url="oob"`. If E*TRADE removes a registered callback, pyetrade
+can also read the code displayed after approval with the old URL configured.
+
+If E*TRADE has a callback URL registered for your consumer key, you can also
+skip the copy/paste with a regular browser: run `pyetrade.ETradeCallbackServer`
+locally, pass `server.url` as `callback_url`, open the request-token URL and call
+`server.wait_for_verifier()`. See the
+[documentation](https://pyetrade.readthedocs.io/en/latest/examples.html) for details.
 
 And then on the example code:
 
