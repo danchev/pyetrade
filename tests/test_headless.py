@@ -323,6 +323,25 @@ class TestETradeHeadlessOAuth(unittest.TestCase):
             oauth.get_verifier("https://us.etrade.com/authorize")
         self.assertEqual(page.clicked, [])
 
+    def test_untrusted_redirect_cannot_receive_login(self):
+        page = FakePage()
+        oauth = make_oauth(page)
+        with self.assertRaisesRegex(ETradeAuthorizationError, "origin"):
+            oauth.get_verifier("https://us.etrade.com.example.org/authorize")
+        self.assertEqual(page.filled, {})
+
+    def test_navigation_error_redacts_request_token(self):
+        page = FakePage()
+        url = "https://us.etrade.com/authorize?token=sensitive"
+        page.goto = MagicMock(
+            side_effect=FakeTimeout("net::ERR_HTTP2_PROTOCOL_ERROR at " + url)
+        )
+        with self.assertRaisesRegex(
+            ETradeAuthorizationError, "ERR_HTTP2_PROTOCOL_ERROR"
+        ) as error:
+            make_oauth(page).get_verifier(url)
+        self.assertNotIn("sensitive", str(error.exception))
+
     def test_callback_flow_intercepted_with_totp(self):
         page = FakePage(
             mfa=True, callback_url="https://myapp.invalid/etrade", good_otp="123456"
@@ -362,13 +381,18 @@ class TestETradeHeadlessOAuth(unittest.TestCase):
         page = FakePage(callback_url="http://localhost:8080/etrade")
         oauth = make_oauth(page, callback_url="http://localhost:8080/etrade")
         page.redirect_via = "route"
-        page.routes_backup = None
-        # Route matcher misses (different scheme) and no listener fires: fall back to page.url
-        page.callback_url = "https://localhost:8080/etrade"
+        page.route = MagicMock()  # Only the final browser URL is available.
         self.assertEqual(
             oauth.get_verifier("https://us.etrade.com/authorize"), "VERIF1"
         )
-        self.assertTrue(page.url.startswith("https://localhost:8080/etrade?"))
+        self.assertTrue(page.url.startswith("http://localhost:8080/etrade?"))
+
+    def test_callback_rejects_unrelated_verifier_url(self):
+        page = FakePage(callback_url="https://unrelated.invalid/etrade")
+        page.redirect_via = "route"
+        oauth = make_oauth(page, callback_url="https://myapp.invalid/etrade")
+        with self.assertRaisesRegex(ETradeAuthorizationError, "origin"):
+            oauth.get_verifier("https://us.etrade.com/authorize")
 
     def test_callback_event_ignores_other_requests(self):
         page = FakePage(callback_url="https://myapp.invalid/etrade")

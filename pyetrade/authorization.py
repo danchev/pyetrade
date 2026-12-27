@@ -95,7 +95,6 @@ class ETradeOAuth(object):
             self.consumer_key,
             akey["oauth_token"],
         )
-        LOGGER.debug(formated_auth_url)
 
         return formated_auth_url
 
@@ -113,7 +112,6 @@ class ETradeOAuth(object):
         self.session._client.client.verifier = verifier
         # Get access token
         self.access_token = self.session.fetch_access_token(self.access_token_url)
-        LOGGER.debug(self.access_token)
 
         return self.access_token
 
@@ -138,7 +136,7 @@ class ETradeOAuth(object):
         verifier = parse_qs(query).get("oauth_verifier")
         if not verifier or not verifier[0]:
             raise ETradeAuthorizationError(
-                "No oauth_verifier found in callback response: %r" % callback_response
+                "No oauth_verifier found in callback response"
             )
         return verifier[0]
 

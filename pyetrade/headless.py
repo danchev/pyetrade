@@ -303,7 +303,6 @@ class ETradeHeadlessOAuth(ETradeOAuth):
                 context.close()
                 if browser is not None:
                     browser.close()
-        LOGGER.debug("obtained verifier %s", self.verifier)
         return self.verifier
 
     # ----------------------------------------------------------------- browser
@@ -354,15 +353,35 @@ class ETradeHeadlessOAuth(ETradeOAuth):
         captured: Dict[str, str] = {}
         if self.uses_callback:
             self._intercept_callback(page, captured)
-        page.goto(auth_url, wait_until="domcontentloaded")
+        try:
+            page.goto(auth_url, wait_until="domcontentloaded")
+        except self._sync_api.Error as exc:
+            # Playwright includes the full request-token URL in navigation errors.
+            error = re.search(r"net::ERR_[A-Z0-9_]+", str(exc))
+            reason = error.group() if error else type(exc).__name__
+            hint = (
+                " Try headless=False or another installed browser."
+                if self.headless
+                else ""
+            )
+            raise ETradeAuthorizationError(
+                f"Could not open E*TRADE authorization page ({reason}).{hint}"
+            ) from None
 
+        origin = urlparse(self.auth_token_url)
         deadline = time.monotonic() + self.timeout
         login_submitted = otp_sent = otp_submitted = accepted = False
         while time.monotonic() < deadline:
             if "verifier" in captured:
                 return captured["verifier"]
-            if self.uses_callback and "oauth_verifier=" in page.url:
-                return self.parse_verifier(page.url)
+            current = urlparse(page.url)
+            if self.uses_callback and "oauth_verifier=" in current.query:
+                if self._matches_callback(page.url):
+                    return self.parse_verifier(page.url)
+            if (current.scheme, current.netloc) != (origin.scheme, origin.netloc):
+                raise ETradeAuthorizationError(
+                    "Unexpected E*TRADE authorization origin"
+                )
             if accepted:
                 verifier = self._read_verifier(page)
                 if verifier:
@@ -403,18 +422,20 @@ class ETradeHeadlessOAuth(ETradeOAuth):
                 page.wait_for_timeout(self.poll_interval * 1000)
 
         raise ETradeAuthorizationError(
-            "Timed out after %ss waiting for E*TRADE authorization (last page: %s)%s"
-            % (self.timeout, page.url, self._error_suffix(page))
+            "Timed out after %ss waiting for E*TRADE authorization%s"
+            % (self.timeout, self._error_suffix(page))
+        )
+
+    def _matches_callback(self, url: str) -> bool:
+        target = urlparse(self.callback_url)
+        parsed = urlparse(url)
+        return (
+            parsed.scheme == target.scheme
+            and parsed.netloc == target.netloc
+            and parsed.path.rstrip("/") == target.path.rstrip("/")
         )
 
     def _intercept_callback(self, page, captured: Dict[str, str]):
-        target = urlparse(self.callback_url)
-        target_key = (target.scheme, target.netloc, target.path.rstrip("/"))
-
-        def matches(url: str) -> bool:
-            parsed = urlparse(url)
-            return (parsed.scheme, parsed.netloc, parsed.path.rstrip("/")) == target_key
-
         def capture(url: str) -> bool:
             if "verifier" in captured:
                 return True
@@ -422,7 +443,7 @@ class ETradeHeadlessOAuth(ETradeOAuth):
                 captured["verifier"] = self.parse_verifier(url)
             except ETradeAuthorizationError:
                 return False
-            LOGGER.debug("captured verifier from callback redirect %s", url)
+            LOGGER.debug("captured verifier from callback redirect")
             return True
 
         def handle(route, *_):
@@ -441,10 +462,10 @@ class ETradeHeadlessOAuth(ETradeOAuth):
             # Playwright does not route requests that result from an HTTP
             # redirect (E*TRADE answers the approval POST with a 302), but it
             # still emits them as request events, so capture the URL here too.
-            if matches(request.url):
+            if self._matches_callback(request.url):
                 capture(request.url)
 
-        page.route(matches, handle)
+        page.route(self._matches_callback, handle)
         page.on("request", on_request)
 
     def _login(self, page):
@@ -532,7 +553,7 @@ class ETradeHeadlessOAuth(ETradeOAuth):
         value = (element.input_value() or "").strip()
         if _VERIFIER_RE.match(value):
             return value
-        LOGGER.debug("ignoring non-verifier input value %r", value)
+        LOGGER.debug("ignoring non-verifier input")
         return None
 
     # ----------------------------------------------------------------- helpers
