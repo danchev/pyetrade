@@ -30,6 +30,10 @@ setup(
     license="GPLv3",
     packages=find_packages(exclude=["docs", "test*"]),
     install_requires=install_requires,
+    extras_require={
+        # Fully automatic (headless browser) OAuth authorization
+        "headless": ["playwright>=1.40", "pyotp>=2.8"],
+    },
     platforms=["any"],
     keywords=["etrade", "pyetrade", "stocks"],
     classifiers=[
