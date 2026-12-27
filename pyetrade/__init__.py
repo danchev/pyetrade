@@ -1,8 +1,12 @@
-"""Init for pyetrade module  """
+"""Init for pyetrade module"""
+
 __version__ = "2.2.0"
 
 from . import authorization  # noqa: F401
 from .authorization import ETradeOAuth, ETradeAccessManager  # noqa: F401
+from .authorization import ETradeCallbackServer, ETradeAuthorizationError  # noqa: F401
+from . import headless  # noqa: F401
+from .headless import ETradeHeadlessOAuth  # noqa: F401
 from . import accounts  # noqa: F401
 from .accounts import ETradeAccounts  # noqa: F401
 from . import market  # noqa: F401
